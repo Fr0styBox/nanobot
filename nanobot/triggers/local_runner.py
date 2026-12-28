@@ -71,6 +71,18 @@ async def _run_delivery(
             store, delivery, status="interrupted", error=str(exc) or exc.__class__.__name__,
         )
         raise
+    except _SkippedDelivery as exc:
+        # The trigger was paused before this queued message ran. Discard it
+        # without a failure, so a paused trigger stays Paused with nothing to retry.
+        store.record_delivery(
+            delivery.trigger_id, status="skipped", run_at_ms=delivery.created_at_ms,
+        )
+        _write_delivery_run_record(store, delivery, status="skipped")
+        store.complete_delivery(delivery)
+        logger.info(
+            "Trigger: discarded queued delivery {} for {}: {}",
+            delivery.id, delivery.trigger_id, exc,
+        )
     except _TerminalDeliveryError as exc:
         store.record_delivery(
             delivery.trigger_id, status="error", error=str(exc), run_at_ms=delivery.created_at_ms,
@@ -110,6 +122,10 @@ class _TerminalDeliveryError(RuntimeError):
     pass
 
 
+class _SkippedDelivery(RuntimeError):
+    pass
+
+
 async def _deliver_delivery(
     store: LocalTriggerStore,
     delivery: TriggerDelivery,
@@ -121,7 +137,7 @@ async def _deliver_delivery(
     if trigger is None:
         raise _TerminalDeliveryError("trigger not found")
     if not trigger.enabled:
-        raise _TerminalDeliveryError("trigger is disabled")
+        raise _SkippedDelivery("trigger is disabled")
     if not is_channel_enabled(trigger.channel):
         raise _TerminalDeliveryError(f"target channel is not enabled: {trigger.channel}")
 

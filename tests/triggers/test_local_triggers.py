@@ -608,6 +608,58 @@ async def test_local_trigger_queue_error_and_interruption_handling(tmp_path: Pat
             await task
 
 
+@pytest.mark.asyncio
+async def test_paused_trigger_discards_queued_delivery_without_failure(tmp_path: Path) -> None:
+    paused_dir = tmp_path / "paused"
+    paused_dir.mkdir()
+    paused_store = LocalTriggerStore(paused_dir)
+    paused_trigger = paused_store.create(
+        name="Paused review",
+        channel="websocket",
+        chat_id="chat-1",
+        session_key="websocket:chat-1",
+    )
+    paused_delivery = paused_store.enqueue(paused_trigger.id, "Review PR #7597")
+    paused_store.enable(paused_trigger.id, enabled=False)
+    submitted: list[InboundMessage] = []
+
+    async def _submit_paused(msg: InboundMessage):
+        submitted.append(msg)
+        return OutboundMessage(channel=msg.channel, chat_id=msg.chat_id, content="done")
+
+    task = asyncio.create_task(
+        run_local_trigger_queue(
+            store=paused_store,
+            submit_turn=_submit_paused,
+            is_channel_enabled=_channel_is_enabled,
+            poll_interval_s=0.01,
+        )
+    )
+    try:
+        for _ in range(100):
+            record_path = paused_store.runs_dir / f"{paused_delivery.id}.json"
+            if record_path.exists() and _read_run_record(paused_store, paused_delivery.id)["status"] == "skipped":
+                break
+            await asyncio.sleep(0.01)
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+    stored = paused_store.get(paused_trigger.id)
+    assert submitted == []
+    assert stored is not None
+    assert stored.enabled is False
+    assert stored.last_status == "skipped"
+    assert stored.last_error is None
+    assert paused_store.claim_deliveries() == []
+    assert not list(paused_store.processing_dir.glob("*.json"))
+    assert not list(paused_store.failed_dir.glob("*.json"))
+    record = _read_run_record(paused_store, paused_delivery.id)
+    assert record["status"] == "skipped"
+    assert "error" not in record
+
+
 def test_local_trigger_types_from_dict_coercion_and_null_defaults() -> None:
     trigger = LocalTrigger.from_dict(
         {

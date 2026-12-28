@@ -7,7 +7,7 @@ from typing import Any, Literal, cast
 from nanobot.channels.notification_routes import notification_metadata
 from nanobot.utils.dict_keys import store_fields, store_int, store_value
 
-TriggerStatus = Literal["ok", "error"]
+TriggerStatus = Literal["ok", "error", "skipped"]
 
 
 def _route_ids(fields: dict[str, Any]) -> dict[str, str | int]:

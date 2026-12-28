@@ -259,8 +259,15 @@ class LocalTriggerStore:
             if trigger is None:
                 return
             trigger.last_run_at_ms = run_at_ms
-            trigger.last_status = "ok" if status == "ok" else "error"
-            trigger.last_error = None if status == "ok" else (error or "delivery failed")
+            if status == "ok":
+                trigger.last_status = "ok"
+                trigger.last_error = None
+            elif status == "skipped":
+                trigger.last_status = "skipped"
+                trigger.last_error = None
+            else:
+                trigger.last_status = "error"
+                trigger.last_error = error or "delivery failed"
             trigger.updated_at_ms = _now_ms()
             trigger.run_history.append(
                 TriggerRunRecord(
