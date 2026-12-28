@@ -117,12 +117,54 @@ internal static class Program
         }
 
         GatewayIndependenceTests.RunAsync().GetAwaiter().GetResult();
+        VerifyTrayStatusState();
         VerifySingleInstance();
         VerifyAbandonedInstance();
         TerminalAccessTests.RunAsync().GetAwaiter().GetResult();
         BrowserHandoffTests.RunAsync().GetAwaiter().GetResult();
         Console.WriteLine("Nanobot tray core tests passed.");
         return 0;
+    }
+
+    private static void VerifyTrayStatusState()
+    {
+        var state = new TrayStatusState();
+        state.SetBusy("Starting gateway");
+        state.RecordError("Port 18790 is already in use.", isRunning: false);
+
+        // Immediate and periodic polls must not erase the real failure with a generic string.
+        state.ApplyPoll(isInstalled: true, isRunning: false, persistedLastError: "Starting gateway failed.");
+        Require(state.Status == TrayStatus.Error && state.StatusText == "Port 18790 is already in use.",
+            "active startup error must survive immediate status refresh");
+        state.ApplyPollFailure();
+        Require(state.Status == TrayStatus.Error && state.StatusText == "Port 18790 is already in use.",
+            "poll failure must not erase a more specific active error");
+
+        // Real recovery (stopped -> running) clears the error cleanly.
+        state.ApplyPoll(isInstalled: true, isRunning: true, persistedLastError: "Starting gateway failed.");
+        Require(state.Status == TrayStatus.Running && state.StatusText == "Gateway running",
+            "real gateway recovery should clear a stopped-state error");
+
+        // An error that happens while the gateway is already running must not be wiped by a poll.
+        state.SetBusy("Opening Nanobot");
+        state.RecordError("WebView2 failed to initialize.", isRunning: true);
+        state.ApplyPoll(isInstalled: true, isRunning: true, persistedLastError: "Opening Nanobot failed.");
+        Require(state.Status == TrayStatus.Error && state.StatusText == "WebView2 failed to initialize.",
+            "error raised while gateway is running must survive background status polls");
+
+        // A subsequent successful operation clears the error.
+        state.SetBusy("Opening Nanobot");
+        state.CompleteSuccess();
+        state.ApplyPoll(isInstalled: true, isRunning: true, persistedLastError: null);
+        Require(state.Status == TrayStatus.Running && state.StatusText == "Gateway running",
+            "successful retry should restore running status");
+
+        // Install/repair error must not be overwritten with generic setup-required text.
+        state.SetBusy("Installing Nanobot runtime");
+        state.RecordError("Archive checksum mismatch.", isRunning: false);
+        state.ApplyPoll(isInstalled: false, isRunning: false, persistedLastError: "Installing Nanobot runtime failed.");
+        Require(state.Status == TrayStatus.Error && state.StatusText == "Archive checksum mismatch.",
+            "setup failure must remain visible when runtime is still missing");
     }
 
     private static void VerifySingleInstance()

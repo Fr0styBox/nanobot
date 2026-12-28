@@ -14,10 +14,44 @@ internal sealed class DesktopWindowUnavailableException : Exception
 internal sealed partial class DesktopWindow : Form
 {
     private readonly WebView2 _webView = new() { Dock = DockStyle.Fill };
-    private readonly Label _status = new()
+    private readonly TableLayoutPanel _statusPanel = new()
     {
         Dock = DockStyle.Fill,
-        TextAlign = ContentAlignment.MiddleCenter
+        ColumnCount = 1,
+        RowCount = 4,
+        BackColor = SystemColors.Window
+    };
+    private readonly Label _status = new()
+    {
+        AutoSize = true,
+        MaximumSize = new Size(560, 0),
+        TextAlign = ContentAlignment.MiddleCenter,
+        Anchor = AnchorStyles.None
+    };
+    private readonly FlowLayoutPanel _errorActions = new()
+    {
+        AutoSize = true,
+        FlowDirection = FlowDirection.LeftToRight,
+        WrapContents = false,
+        Anchor = AnchorStyles.None,
+        Margin = new Padding(0, 14, 0, 0),
+        Visible = false
+    };
+    private readonly Button _retryButton = new()
+    {
+        Text = "Retry",
+        AutoSize = true,
+        MinimumSize = new Size(96, 32),
+        Padding = new Padding(12, 4, 12, 4),
+        Margin = new Padding(0, 0, 8, 0)
+    };
+    private readonly Button _viewLogsButton = new()
+    {
+        Text = "View Logs",
+        AutoSize = true,
+        MinimumSize = new Size(96, 32),
+        Padding = new Padding(12, 4, 12, 4),
+        Margin = new Padding(0)
     };
 
     private Uri? _allowedOrigin;
@@ -29,6 +63,8 @@ internal sealed partial class DesktopWindow : Form
     private bool _choosingDocument;
 
     public event EventHandler? HiddenToTray;
+    public event EventHandler? RetryRequested;
+    public event EventHandler? ViewLogsRequested;
 
     public DesktopWindow()
     {
@@ -39,10 +75,22 @@ internal sealed partial class DesktopWindow : Form
         ClientSize = new Size(1280, 820);
         BackColor = SystemColors.Window;
 
-        Controls.Add(_webView);
-        Controls.Add(_status);
-        _status.BringToFront();
+        _statusPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        _statusPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
+        _statusPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _statusPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _statusPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
+        _errorActions.Controls.Add(_retryButton);
+        _errorActions.Controls.Add(_viewLogsButton);
+        _statusPanel.Controls.Add(_status, 0, 1);
+        _statusPanel.Controls.Add(_errorActions, 0, 2);
 
+        Controls.Add(_webView);
+        Controls.Add(_statusPanel);
+        _statusPanel.BringToFront();
+
+        _retryButton.Click += (_, _) => RetryRequested?.Invoke(this, EventArgs.Empty);
+        _viewLogsButton.Click += (_, _) => ViewLogsRequested?.Invoke(this, EventArgs.Empty);
         FormClosing += OnFormClosing;
         _webView.NavigationCompleted += OnNavigationCompleted;
     }
@@ -76,7 +124,7 @@ internal sealed partial class DesktopWindow : Form
         }
         catch
         {
-            if (_status.Visible) ShowStatus("Could not open nanobot. Please retry from the tray.");
+            if (_statusPanel.Visible) ShowError("Could not open nanobot. Retry or view logs for details.");
             throw;
         }
 
@@ -93,14 +141,31 @@ internal sealed partial class DesktopWindow : Form
         {
             _bootstrapFragment = address.Fragment;
             _navigationFailed = _reloadPending = false;
-            _webView.Source = address;
+            if (_webView.CoreWebView2 is { } core)
+            {
+                core.Navigate(address.AbsoluteUri);
+            }
+            else
+            {
+                _webView.Source = address;
+            }
         }
         else
         {
             if (_reloadPending) ReloadAfterUpdate();
-            _status.Visible = false;
+            _statusPanel.Visible = false;
             _webView.Visible = true;
         }
+    }
+
+    public bool IsShowingError => Visible && _navigationFailed;
+
+    public void ShowLoading(string message) => ShowStatus(message, showActions: false);
+
+    public void ShowError(string message)
+    {
+        _navigationFailed = true;
+        ShowStatus(message, showActions: true);
     }
 
     public void CloseForExit()
@@ -187,8 +252,7 @@ internal sealed partial class DesktopWindow : Form
             };
             core.ProcessFailed += (_, _) =>
             {
-                _navigationFailed = true;
-                ShowStatus("Nanobot's desktop view stopped. Close and reopen this window to retry.");
+                ShowError("Nanobot's desktop view stopped. Retry or view logs for details.");
             };
         }
 
@@ -266,7 +330,7 @@ internal sealed partial class DesktopWindow : Form
         {
             _navigationFailed = false;
             _captionInset = 0;
-            _status.Visible = false;
+            _statusPanel.Visible = false;
             _webView.Visible = true;
             UpdateTitlebar(sender, eventArgs);
             return;
@@ -277,8 +341,7 @@ internal sealed partial class DesktopWindow : Form
             return;
         }
 
-        _navigationFailed = true;
-        ShowStatus($"Nanobot could not load its local WebUI ({eventArgs.WebErrorStatus}).");
+        ShowError($"Nanobot could not load its local WebUI ({eventArgs.WebErrorStatus}).");
     }
 
     private void OnFormClosing(object? sender, FormClosingEventArgs eventArgs)
@@ -293,12 +356,13 @@ internal sealed partial class DesktopWindow : Form
         HiddenToTray?.Invoke(this, EventArgs.Empty);
     }
 
-    private void ShowStatus(string text)
+    private void ShowStatus(string text, bool showActions = false)
     {
         SetOverlay(default);
         _status.Text = text;
-        _status.Visible = true;
-        _status.BringToFront();
+        _errorActions.Visible = showActions;
+        _statusPanel.Visible = true;
+        _statusPanel.BringToFront();
         _webView.Visible = false;
     }
 

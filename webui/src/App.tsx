@@ -190,8 +190,9 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
   const [searchPresent, setSearchPresent] = useState(false);
   const versionCheck = useVersionCheck();
   const updateFlow = useUpdateFlow();
+  const managedDesktop = isManagedDesktopWindow();
   const hostChromeInset = isNativeRuntime(settingsSnapshot?.surface ?? settingsSnapshot?.runtime_surface ?? runtimeSurface);
-  const availableUpdate = localActive && !hostChromeInset && versionCheck.result?.type === "update"
+  const availableUpdate = localActive && !hostChromeInset && !managedDesktop && versionCheck.result?.type === "update"
     && versionCheck.result.latestVersion !== versionCheck.dismissedVersion ? {
       version: versionCheck.result.latestVersion,
       onDismiss: versionCheck.dismiss,
@@ -432,7 +433,7 @@ function Shell({ draftStore, runtimeSurface, onModelNameChange, onLogout, onNati
                         skillsLoading={skillsLoading}
                         skillsError={skillsError}
                         onStartAutomationChat={onStartAutomationChat}
-                        onLogout={isManagedDesktopWindow() ? undefined : onLogout}
+                        onLogout={managedDesktop ? undefined : onLogout}
                         onNativeEngineRestart={onNativeEngineRestart}
                         hostChromeInset={false}
                         hideHostSwitcher
