@@ -1,6 +1,7 @@
 import { type BoxRenderable, type CliRenderer } from "@opentui/core"
 
 import { PickerMenu, type PickerMenuTheme } from "./picker-menu"
+import { menuCopy, terminalLocale } from "../platform/locale"
 import type { HistoryMessage } from "../client"
 
 interface BranchPoint {
@@ -21,11 +22,13 @@ export class BranchMenu {
   private readonly picker: PickerMenu<BranchPoint>
 
   constructor(renderer: CliRenderer, theme: PickerMenuTheme) {
+    const copy = menuCopy(terminalLocale())
     this.picker = new PickerMenu(renderer, theme, {
       id: "nanobot-tui-branch-menu",
       searchText: (point) => point.preview,
-      render: (point) => `After turn ${point.beforeUserIndex}  ${point.preview}`,
-      emptyText: "No completed replies to branch from",
+      render: (point) => `${copy.branchAfterTurn(point.beforeUserIndex)}  ${point.preview}`,
+      emptyText: copy.noBranchPoints,
+      pageText: copy.page,
     })
     this.root = this.picker.root
   }

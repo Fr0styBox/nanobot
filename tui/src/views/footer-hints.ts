@@ -1,7 +1,6 @@
 import { StyledText, TextAttributes, parseColor, type ColorInput, type TextChunk } from "@opentui/core"
 
-import { commandPaletteCopy } from "../menus/command-palette-copy"
-import { terminalLocale } from "../platform/locale"
+import { footerHintCopy, terminalLocale } from "../platform/locale"
 
 interface FooterHint {
   key: string
@@ -30,14 +29,16 @@ export function contextualFooterHints(
   mode: FooterMode,
   width: number,
   theme: FooterHintTheme,
+  locale = terminalLocale(),
 ): StyledText {
-  return footerHints(hintsFor(mode, width), theme)
+  return footerHints(hintsFor(mode, width, locale), theme)
 }
 
 export function footerTelemetry(
   contextTokens: number | null,
   contextWindowTokens: number | null,
   theme: FooterHintTheme,
+  locale = terminalLocale(),
 ): StyledText {
   if (
     typeof contextTokens !== "number"
@@ -50,7 +51,7 @@ export function footerTelemetry(
   const percentage = Math.min(100, Math.round(
     contextTokens * 100 / contextWindowTokens,
   ))
-  return new StyledText([chunk(`${percentage}% context`, theme.accent, true)])
+  return new StyledText([chunk(footerHintCopy(locale).contextUsage(percentage), theme.accent, true)])
 }
 
 export function readyFooter(
@@ -120,41 +121,40 @@ function footerHints(hints: readonly FooterHint[], theme: FooterHintTheme): Styl
 function hintsFor(
   mode: FooterMode,
   width: number,
+  locale: string,
 ): FooterHint[] {
+  const copy = footerHintCopy(locale)
   if (mode === "runtime") return width >= 64
-    ? [hint("↑↓/click", "choose"), hint("enter", "apply"), hint("esc", "close")]
-    : [hint("enter", "apply"), hint("esc", "close")]
+    ? [hint(copy.arrowsOrClick, copy.choose), hint("enter", copy.apply), hint("esc", copy.close)]
+    : [hint("enter", copy.apply), hint("esc", copy.close)]
   if (mode === "mention" || mode === "skill") return width >= 64
-    ? [hint("↑↓", "choose"), hint("tab/enter", "insert"), hint("esc", "close")]
-    : [hint("enter", "insert"), hint("esc", "close")]
+    ? [hint("↑↓", copy.choose), hint("tab/enter", copy.insert), hint("esc", copy.close)]
+    : [hint("enter", copy.insert), hint("esc", copy.close)]
   if (mode === "active") {
-    const copy = footerModeCopy(terminalLocale())
-    if (width >= 72) return [hint("enter", copy.steer), hint("tab", copy.queue), hint("ctrl+c", copy.stop)]
-    if (width >= 48) return [hint("tab", copy.queue), hint("ctrl+c", copy.stop)]
-    return width >= 36 ? [hint("ctrl+c", copy.stop)] : []
+    const active = footerModeCopy(locale)
+    if (width >= 72) return [hint("enter", active.steer), hint("tab", active.queue), hint("ctrl+c", active.stop)]
+    if (width >= 48) return [hint("tab", active.queue), hint("ctrl+c", active.stop)]
+    return width >= 36 ? [hint("ctrl+c", active.stop)] : []
   }
   if (mode === "branch") return width >= 64
-    ? [hint("type", "filter"), hint("↑↓", "choose"), hint("enter", "branch"), hint("esc", "close")]
-    : [hint("enter", "branch"), hint("esc", "close")]
-  if (mode === "command") {
-    const copy = commandPaletteCopy(terminalLocale())
-    return [
-      ...(width >= 72 ? [hint("↑↓", copy.choose)] : []),
-      hint("tab", copy.complete), hint("esc", copy.close),
-    ]
-  }
+    ? [hint(copy.type, copy.filter), hint("↑↓", copy.choose), hint("enter", copy.branch), hint("esc", copy.close)]
+    : [hint("enter", copy.branch), hint("esc", copy.close)]
+  if (mode === "command") return [
+    ...(width >= 72 ? [hint("↑↓", copy.choose)] : []),
+    hint("tab", copy.complete), hint("esc", copy.close),
+  ]
   if (mode === "session") return width >= 64
-    ? [hint("type", "filter"), hint("↑↓", "choose"), hint("enter", "open"), hint("esc", "close")]
-    : [hint("enter", "open"), hint("esc", "close")]
-  if (mode === "usage") return [hint("←→", "round"), hint("esc", "close")]
-  if (mode === "context") return [hint("esc", "close"), hint("pgup/pgdn", "scroll")]
+    ? [hint(copy.type, copy.filter), hint("↑↓", copy.choose), hint("enter", copy.open), hint("esc", copy.close)]
+    : [hint("enter", copy.open), hint("esc", copy.close)]
+  if (mode === "usage") return [hint("←→", copy.round), hint("esc", copy.close)]
+  if (mode === "context") return [hint("esc", copy.close), hint("pgup/pgdn", copy.scroll)]
   if (mode === "history") return width >= 72
-    ? [hint("ctrl+end", "latest"), hint("pgup/pgdn", "scroll")]
-    : width >= 48 ? [hint("ctrl+end", "latest")] : []
-  const copy = footerModeCopy(terminalLocale())
-  if (width >= 76) return [hint("/help", copy.commands), hint("/edit", copy.edit), hint("ctrl+c×2", copy.exit)]
-  if (width >= 52) return [hint("/help", copy.commands), hint("/edit", copy.edit)]
-  return width >= 36 ? [hint("/help", copy.commands)] : []
+    ? [hint("ctrl+end", copy.latest), hint("pgup/pgdn", copy.scroll)]
+    : width >= 48 ? [hint("ctrl+end", copy.latest)] : []
+  const ready = footerModeCopy(locale)
+  if (width >= 76) return [hint("/help", ready.commands), hint("/edit", ready.edit), hint("ctrl+c×2", ready.exit)]
+  if (width >= 52) return [hint("/help", ready.commands), hint("/edit", ready.edit)]
+  return width >= 36 ? [hint("/help", ready.commands)] : []
 }
 
 function hint(key: string, label: string): FooterHint {

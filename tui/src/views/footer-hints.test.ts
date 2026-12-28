@@ -1,13 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 
-import { contextualFooterHints, footerTelemetry, readyFooter } from "./footer-hints"
+import { commandPaletteCopy } from "../menus/command-palette-copy"
+import { footerHintCopy, menuCopy } from "../platform/locale"
+import { contextualFooterHints, footerTelemetry, readyFooter, type FooterMode } from "./footer-hints"
 
 const theme = {
   accent: "#EF8E30",
   muted: "#A1A1AA",
 }
 
-const textOf = (styled: { chunks: Array<{ text: string }> }) => styled.chunks.map(({ text }) => text).join("")
+const textOf = (styled: ReturnType<typeof contextualFooterHints>) =>
+  styled.chunks.map(({ text }) => text).join("")
 
 describe("footerHints", () => {
   const originalLocale = process.env.LC_ALL
@@ -50,11 +53,62 @@ describe("footerHints", () => {
     expect(textOf(readyFooter(88, null, 128_000, theme))).toBe("/help commands   /edit history   ctrl+c×2 exit")
     expect(textOf(readyFooter(32, 14_700, 128_000, theme))).toBe("11% context")
 
-    const clamped = footerTelemetry(220_000, 200_000, theme)
+    const clamped = footerTelemetry(220_000, 200_000, theme, "en")
     expect(textOf(clamped)).toBe("100% context")
 
-    expect(footerTelemetry(null, 128_000, theme).chunks).toHaveLength(0)
-    expect(footerTelemetry(1000, null, theme).chunks).toHaveLength(0)
-    expect(footerTelemetry(1000, 0, theme).chunks).toHaveLength(0)
+    expect(footerTelemetry(null, 128_000, theme, "en").chunks).toHaveLength(0)
+    expect(footerTelemetry(1000, null, theme, "en").chunks).toHaveLength(0)
+    expect(footerTelemetry(1000, 0, theme, "en").chunks).toHaveLength(0)
+  })
+
+  test("localizes every interactive footer mode, context telemetry, and menu copy across supported locales", () => {
+    const modes: FooterMode[] = [
+      "runtime",
+      "mention",
+      "skill",
+      "branch",
+      "command",
+      "session",
+      "usage",
+      "context",
+      "history",
+    ]
+    const supported = [
+      "en", "zh-CN", "zh-TW", "fr", "ja", "ko", "es", "pt-BR",
+      "vi", "id", "he", "ru", "sv", "lv", "pl",
+    ] as const
+
+    for (const locale of supported) {
+      const copy = footerHintCopy(locale)
+      const menu = menuCopy(locale)
+      const palette = commandPaletteCopy(locale)
+      expect(textOf(footerTelemetry(25_000, 100_000, theme, locale))).toBe(copy.contextUsage(25))
+      expect(menu.page("1–5", 12)).toBeTruthy()
+      expect(palette.empty).toBeTruthy()
+      if (locale !== "en") {
+        expect(copy.close).not.toBe("close")
+        expect(copy.choose).not.toBe("choose")
+        expect(copy.contextUsage(25)).not.toBe("25% context")
+        expect(menu.noMatchingSessions).not.toBe("No matching sessions")
+        expect(menu.branchAfterTurn(3)).not.toBe("After turn 3")
+        expect(palette.empty).not.toBe("No matches")
+      }
+      for (const mode of modes) {
+        const rendered = textOf(contextualFooterHints(mode, 100, theme, locale))
+        expect(rendered.length).toBeGreaterThan(0)
+        if (locale === "zh-CN") {
+          for (const english of ["choose", "apply", "close", "insert", "filter", "branch", "complete", "open", "round", "scroll", "latest"]) {
+            expect(rendered).not.toContain(english)
+          }
+        }
+      }
+    }
+
+    expect(textOf(contextualFooterHints("ready", 60, theme, "zh-CN"))).toBe("/help 命令   /edit 编辑历史")
+    expect(textOf(contextualFooterHints("active", 40, theme, "fr"))).toBe("ctrl+c arrêter")
+    expect(textOf(contextualFooterHints("runtime", 100, theme, "zh-CN"))).toBe("↑↓/点击 选择   enter 应用   esc 关闭")
+    expect(textOf(contextualFooterHints("usage", 100, theme, "zh-CN"))).toBe("←→ 轮次   esc 关闭")
+    expect(textOf(contextualFooterHints("session", 100, theme, "fr"))).toBe("taper filtrer   ↑↓ choisir   enter ouvrir   esc fermer")
+    expect(textOf(footerTelemetry(14_700, 128_000, theme, "zh-CN"))).toBe("11% 上下文")
   })
 })
